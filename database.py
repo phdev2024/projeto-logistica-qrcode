@@ -49,7 +49,11 @@ def conectar_google(nome_aba="etiquetas"):
         except gspread.exceptions.WorksheetNotFound:
             # Se a aba não existir, nós criamos ela automaticamente!
             if nome_aba == "Produtos":
-                return planilha.add_worksheet(title="Produtos", rows="1000", cols="2")
+                return planilha.add_worksheet(title="Produtos", rows="1000", cols="6")
+            elif nome_aba == "Pedidos":
+                nova_aba = planilha.add_worksheet(title="Pedidos", rows="1000", cols="8")
+                nova_aba.append_row(["Pedido", "Destino", "UF", "Cidade", "Qtd_Pecas", "Total_Etiquetas", "Data_Emissao", "Usuario"])
+                return nova_aba
             raise
             
     # Se não houver nenhum dos dois, dispara um erro
@@ -432,25 +436,19 @@ def obter_cadastro_bases():
 def salvar_resumo_pedido(dados_pedido):
     """
     Grava o resumo gerencial de um pedido processado na aba 'Pedidos'.
-    Formato esperado: [Pedido, Destino, UF, Cidade, Qtd_Pecas, Total_Etiquetas, Data_Emissao, Usuario]
+    Formato: [Pedido, Destino, UF, Cidade, Qtd_Pecas, Total_Etiquetas, Data_Emissao, Usuario]
     """
     try:
-        # 1. Tenta aceder à aba 'Pedidos' ou cria-a se ainda não existir
-        try:
-            aba = conectar_google(nome_aba="Pedidos")
-        except gspread.exceptions.WorksheetNotFound:
-            planilha = gspread.authorize(...).open(NOME_PLANILHA) # Recorre à ligação padrão
-            aba = conectar_google()
-            aba = aba.spreadsheet.add_worksheet(title="Pedidos", rows="1000", cols="8")
+        aba = conectar_google(nome_aba="Pedidos")
+        registros = aba.get_all_values()
+        
+        # Se a aba estiver totalmente sem linhas, adiciona o cabeçalho primeiro
+        if not registros:
             aba.append_row(["Pedido", "Destino", "UF", "Cidade", "Qtd_Pecas", "Total_Etiquetas", "Data_Emissao", "Usuario"])
-
-        # Valida se a aba já tem cabeçalho
-        registos = aba.get_all_values()
-        if not registos:
-            aba.append_row(["Pedido", "Destino", "UF", "Cidade", "Qtd_Pecas", "Total_Etiquetas", "Data_Emissao", "Usuario"])
-
-        # 2. Adiciona o registo consolidado
+            
+        # Adiciona a linha do pedido
         aba.append_row(dados_pedido)
+        print(f"✅ Resumo do pedido {dados_pedido[0]} salvo com sucesso na aba Pedidos!")
         return True
     except Exception as e:
         print(f"⚠️ Erro ao salvar resumo do pedido no Google Sheets: {e}")
