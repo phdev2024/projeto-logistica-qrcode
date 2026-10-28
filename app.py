@@ -8,6 +8,7 @@ import integracao
 import time
 import volumetria
 import estilos
+import math
 
 # 1. INICIALIZAÇÃO DO BANCO E DO ESTADO
 database.criar_tabelas()
@@ -92,54 +93,227 @@ if st.sidebar.button("🔄 Atualizar Lista de Produtos"):
 if aba == "🏷️ Emissão de Etiquetas":
     st.subheader("🏷️ Emissão de Etiquetas")
     
+    # 1. Carrega catálogos de medidas e produtos
     try:
-        produtos = database.obter_lista_produtos()
-    except Exception as e:
-        st.error(f"⚠️ Aviso do Banco: {e}")
-        produtos = logic.PRODUTOS
+        produtos_cadastrados = database.obter_lista_produtos_com_medidas()
+    except Exception:
+        produtos_cadastrados = pd.DataFrame(columns=['SKU', 'Nome', 'Pack_Caixa', 'Comp_m', 'Larg_m', 'Alt_m'])
     
-    if not produtos:
-        produtos = logic.PRODUTOS
-        
-    col_sel, col_v1 = st.columns([2, 1])
-    with col_sel:
-        sku_sel = st.selectbox("Selecione o SKU", list(produtos.keys()))
-        descricao = produtos[sku_sel]
-        st.info(f"Produto: {descricao}")
+    try:
+        produtos_dict = database.obter_lista_produtos()
+    except Exception:
+        produtos_dict = logic.PRODUTOS
 
-    col1, col2 = st.columns([2, 1])
-    with col1:
-        pedido = st.text_input("Número do Pedido")
-    with col2:
-        qtd = st.number_input("Quantidade", min_value=1, value=1)
+    if not produtos_dict:
+        produtos_dict = logic.PRODUTOS
 
-    if st.button("Gerar Lote de Etiquetas"):
-        if not pedido:
-            st.warning("Informe o pedido!")
-        else:
-            with st.spinner("Processando lote e salvando no Google Sheets..."):
-                prefixo = logic.extrair_prefixo(sku_sel)
-                ultimo = database.buscar_ultimo_num(prefixo)
+    # Abas com os dois modos operacionais
+    aba_auto, aba_manual = st.tabs(["📂 Importação Automática (Planilha)", "✍️ Emissão Manual (Avulsa)"])
+
+    # =========================================================================
+    # MODO 1: IMPORTAÇÃO AUTOMÁTICA VIA EXCEL
+    # =========================================================================
+    with aba_auto:
+        st.write("##### 📥 Carregar Relatório de Pedidos (.xlsx)")
+        arquivo_excel = st.file_uploader("Arraste ou selecione a planilha de pedidos", type=["xlsx", "xls"], key="upload_pedidos")
+
+        if arquivo_excel:
+            try:
+                df_bruto = pd.read_excel(arquivo_excel)
+                df_bruto.columns = [str(c).strip() for c in df_bruto.columns]
+
+                # Identifica as colunas do arquivo enviado
+                col_ped = "numero_pedido" if "numero_pedido" in df_bruto.columns else ("Pedido" if "Pedido" in df_bruto.columns else df_bruto.columns[0])
+                col_sku = "SKU"
+                col_qtd = "QUANTIDADE" if "QUANTIDADE" in df_bruto.columns else "Quantidade"
+
+                # Padronização de tipos e SKU em maiúsculo
+                df_bruto[col_ped] = df_bruto[col_ped].astype(str).str.strip()
+                df_bruto[col_sku] = df_bruto[col_sku].astype(str).str.strip().str.upper()
+                df_bruto[col_qtd] = pd.to_numeric(df_bruto[col_qtd], errors="coerce").fillna(0).astype(int)
+
+                # Prepara o catálogo de medidas cadastrado no banco
+                df_medidas = produtos_cadastrados.copy()
                 
-                dados_para_planilha = []
-                dados_para_pdf = []
-                
-                data_atual = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-                
-                for i in range(1, int(qtd) + 1):
-                    novo_cod = f"{prefixo}{str(ultimo + i).zfill(10)}"
-                    linha = [novo_cod, sku_sel, pedido, data_atual, "Pendente", st.session_state.usuario_logado, ""]
-                    dados_para_planilha.append(linha)
-                    dados_para_pdf.append((novo_cod, sku_sel, descricao, pedido))
-                
-                sucesso = database.salvar_lote_etiquetas(dados_para_planilha)
-                
-                if sucesso:
-                    pdf_bytes = logic.gerar_pdf_lote(dados_para_pdf)
-                    st.success(f"✅ Lote de {qtd} etiquetas salvo e gerado com sucesso!")
-                    st.download_button("📥 Baixar Etiquetas (PDF)", pdf_bytes, f"pedido_{pedido}.pdf", "application/pdf")
+                # Identifica qual coluna representa o PACK na base de produtos
+                coluna_pack_encontrada = None
+                for c in df_medidas.columns:
+                    nome_limpo = str(c).strip().lower().replace(" ", "_")
+                    if nome_limpo in ["pack_caixa", "pack", "qtd_pack", "pecas_caixa", "caixa"]:
+                        coluna_pack_encontrada = c
+                        break
+
+                if not df_medidas.empty and coluna_pack_encontrada:
+                    df_medidas["SKU_CHAVE"] = df_medidas["SKU"].astype(str).str.strip().str.upper()
+                    
+                    # Converte valores do pack tratando vírgulas e espaços
+                    df_medidas["Pack_Tratado"] = (
+                        df_medidas[coluna_pack_encontrada]
+                        .astype(str)
+                        .str.replace(" ", "", regex=False)
+                        .str.replace(",", ".", regex=False)
+                    )
+                    df_medidas["Pack_Tratado"] = pd.to_numeric(df_medidas["Pack_Tratado"], errors="coerce").fillna(1)
+                    df_medidas["Pack_Tratado"] = df_medidas["Pack_Tratado"].apply(lambda x: 1 if x <= 0 else int(x))
                 else:
-                    st.error("Erro ao salvar no banco de dados. Tente novamente.")
+                    df_medidas = pd.DataFrame(columns=["SKU_CHAVE", "Pack_Tratado", "Nome"])
+
+                # Cruza pelo SKU padronizado em maiúsculo
+                df_processado = pd.merge(
+                    df_bruto, 
+                    df_medidas[["SKU_CHAVE", "Pack_Tratado", "Nome"]], 
+                    left_on=col_sku, 
+                    right_on="SKU_CHAVE", 
+                    how="left"
+                )
+                
+                # Se não encontrar no catálogo, assume 1
+                df_processado["Pack_Caixa"] = df_processado["Pack_Tratado"].fillna(1).astype(int)
+                
+                # Busca descrição: tenta do catálogo de medidas, depois do dicionário de produtos
+                df_processado["Nome"] = df_processado.apply(
+                    lambda r: r["Nome"] if pd.notna(r["Nome"]) and str(r["Nome"]).strip() != "" 
+                    else produtos_dict.get(r[col_sku], "Descrição não cadastrada"), axis=1
+                )
+
+                # Cálculo de etiquetas: math.ceil(Quantidade / Pack)
+                df_processado["Qtd_Etiquetas"] = df_processado.apply(
+                    lambda r: math.ceil(r[col_qtd] / r["Pack_Caixa"]), axis=1
+                )
+
+                pedidos_unicos = sorted(list(df_processado[col_ped].unique()))
+
+                col_sel1, col_sel2 = st.columns([2, 1])
+                with col_sel1:
+                    pedido_escolhido = st.selectbox("Selecione o Pedido para Emissão:", pedidos_unicos)
+
+                df_pedido = df_processado[df_processado[col_ped] == pedido_escolhido]
+
+                estabelecimento = str(df_pedido["Estabelecimento"].iloc[0]) if "Estabelecimento" in df_pedido.columns else "N/A"
+                uf_destino = str(df_pedido["UF"].iloc[0]) if "UF" in df_pedido.columns else "N/A"
+                cidade_destino = str(df_pedido["CIDADE"].iloc[0]) if "CIDADE" in df_pedido.columns else "N/A"
+                total_pecas = int(df_pedido[col_qtd].sum())
+                total_etiquetas = int(df_pedido["Qtd_Etiquetas"].sum())
+
+                with col_sel2:
+                    st.metric("Total de Volumes (Etiquetas)", f"{total_etiquetas} vol")
+
+                st.info(f"📍 **Destino:** {estabelecimento} | **Cidade/UF:** {cidade_destino}/{uf_destino} | **Total de Peças:** {total_pecas}")
+
+                # Tabela de conferência
+                st.dataframe(
+                    df_pedido[[col_sku, "Nome", col_qtd, "Pack_Caixa", "Qtd_Etiquetas"]].rename(columns={
+                        col_sku: "SKU",
+                        col_qtd: "Qtd Peças",
+                        "Pack_Caixa": "Pack Padrão",
+                        "Qtd_Etiquetas": "Etiquetas a Imprimir"
+                    }),
+                    use_container_width=True
+                )
+
+                if st.button("🚀 Gerar Lote de Etiquetas do Pedido", type="primary"):
+                    with st.spinner("Processando numerações sequenciais e registrando lote..."):
+                        dados_para_planilha = []
+                        dados_para_pdf = []
+                        data_atual = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+
+                        # Dicionário de controle de sequencial em memória (evita duplicidades)
+                        ultimos_nums_memoria = {}
+
+                        for _, linha_item in df_pedido.iterrows():
+                            sku_item = str(linha_item[col_sku]).strip()
+                            nome_item = str(linha_item["Nome"])
+                            qtd_etq_item = int(linha_item["Qtd_Etiquetas"])
+
+                            prefixo = logic.extrair_prefixo(sku_item)
+                            
+                            if prefixo not in ultimos_nums_memoria:
+                                ultimos_nums_memoria[prefixo] = database.buscar_ultimo_num(prefixo)
+
+                            for _ in range(qtd_etq_item):
+                                ultimos_nums_memoria[prefixo] += 1
+                                novo_cod = f"{prefixo}{str(ultimos_nums_memoria[prefixo]).zfill(10)}"
+                                
+                                dados_para_planilha.append([
+                                    novo_cod, sku_item, pedido_escolhido, data_atual,
+                                    "Pendente", st.session_state.usuario_logado, ""
+                                ])
+                                dados_para_pdf.append((novo_cod, sku_item, nome_item, pedido_escolhido))
+
+                        # Salva o lote de etiquetas na aba 'etiquetas'
+                        sucesso_etq = database.salvar_lote_etiquetas(dados_para_planilha)
+
+                        # Salva o resumo na aba 'Pedidos'
+                        dados_resumo = [
+                            pedido_escolhido, estabelecimento, uf_destino, cidade_destino,
+                            total_pecas, total_etiquetas, data_atual, st.session_state.usuario_logado
+                        ]
+                        database.salvar_resumo_pedido(dados_resumo)
+
+                        if sucesso_etq:
+                            pdf_bytes = logic.gerar_pdf_lote(dados_para_pdf)
+                            st.success(f"✅ Pedido {pedido_escolhido}: {total_etiquetas} etiquetas geradas com sucesso!")
+                            st.download_button(
+                                "📥 Baixar Etiquetas do Pedido (PDF)", 
+                                pdf_bytes, 
+                                f"pedido_{pedido_escolhido}.pdf", 
+                                "application/pdf"
+                            )
+                        else:
+                            st.error("Erro ao gravar dados na planilha. Tente novamente.")
+
+            except Exception as err:
+                st.error(f"Erro ao processar o arquivo: {err}")
+
+    # =========================================================================
+    # MODO 2: EMISSÃO MANUAL (AVULSA)
+    # =========================================================================
+    with aba_manual:
+        st.write("##### ✍️ Emissão Manual de Etiquetas")
+        col_sel_m, col_v1_m = st.columns([2, 1])
+        with col_sel_m:
+            sku_sel_m = st.selectbox("Selecione o SKU", list(produtos_dict.keys()), key="manual_sku")
+            desc_m = produtos_dict.get(sku_sel_m, "Sem descrição")
+            st.info(f"Produto: {desc_m}")
+
+        col1_m, col2_m = st.columns([2, 1])
+        with col1_m:
+            pedido_m = st.text_input("Número do Pedido", key="manual_ped")
+        with col2_m:
+            qtd_m = st.number_input("Quantidade de Etiquetas", min_value=1, value=1, key="manual_qtd")
+
+        if st.button("Gerar Lote Manual"):
+            if not pedido_m:
+                st.warning("Informe o número do pedido!")
+            else:
+                with st.spinner("Processando lote e salvando no Google Sheets..."):
+                    prefixo_m = logic.extrair_prefixo(sku_sel_m)
+                    ultimo_m = database.buscar_ultimo_num(prefixo_m)
+                    
+                    dados_para_planilha_m = []
+                    dados_para_pdf_m = []
+                    data_atual_m = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+
+                    for i in range(1, int(qtd_m) + 1):
+                        novo_cod_m = f"{prefixo_m}{str(ultimo_m + i).zfill(10)}"
+                        dados_para_planilha_m.append([
+                            novo_cod_m, sku_sel_m, pedido_m, data_atual_m,
+                            "Pendente", st.session_state.usuario_logado, ""
+                        ])
+                        dados_para_pdf_m.append((novo_cod_m, sku_sel_m, desc_m, pedido_m))
+
+                    sucesso_m = database.salvar_lote_etiquetas(dados_para_planilha_m)
+                    if sucesso_m:
+                        pdf_bytes_m = logic.gerar_pdf_lote(dados_para_pdf_m)
+                        st.success(f"✅ Lote de {qtd_m} etiquetas gerado com sucesso!")
+                        st.download_button(
+                            "📥 Baixar Etiquetas (PDF)", 
+                            pdf_bytes_m, 
+                            f"pedido_{pedido_m}.pdf", 
+                            "application/pdf"
+                        )
+                    else:
+                        st.error("Erro ao salvar no banco de dados. Tente novamente.")
 
 elif aba == "🚚 Módulo de Expedição":
     st.subheader("🚚 Módulo de Expedição")
@@ -151,7 +325,6 @@ elif aba == "🚚 Módulo de Expedição":
 elif aba == "📋 Histórico & Relatórios":
     st.subheader("📋 Histórico & Relatórios")
     
-    # 1. CARREGA O DICIONÁRIO VIVO E ATUALIZADO DO BANCO
     try:
         produtos_cadastrados = database.obter_lista_produtos()
     except Exception:
@@ -176,7 +349,6 @@ elif aba == "📋 Histórico & Relatórios":
                 dados_conf = []
                 for it in itens_ped:
                     c, s, stt = it
-                    # Busca a descrição no catálogo atualizado
                     d = produtos_cadastrados.get(s, "Descrição não encontrada")
                     dados_conf.append((c, s, d))
                 pdf_check = logic.gerar_relatorio_conferencia(ped_sel, dados_conf)
@@ -192,7 +364,6 @@ elif aba == "📋 Histórico & Relatórios":
             if st.button("Gerar PDF do Pedido"):
                 itens = database.buscar_etiquetas_por_pedido(ped_reimprimir)
                 if itens:
-                    # Agora busca a descrição no catálogo vivo!
                     dados_lote = [(it[0], it[1], produtos_cadastrados.get(it[1], "N/A"), ped_reimprimir) for it in itens]
                     pdf = logic.gerar_pdf_lote(dados_lote)
                     st.download_button(f"📥 Baixar Lote {ped_reimprimir}", pdf, f"lote_{ped_reimprimir}.pdf")
@@ -204,7 +375,6 @@ elif aba == "📋 Histórico & Relatórios":
                     match = [d for d in dados if d[0] == cod_individual]
                     if match:
                         q, s, p, dt, stt, u1, u2 = match[0]
-                        # Busca a descrição no catálogo vivo!
                         desc = produtos_cadastrados.get(s, "Produto não encontrado")
                         pdf_uni = logic.gerar_pdf_lote([(q, s, desc, p)])
                         st.success(f"✅ Etiqueta {q} localizada!")

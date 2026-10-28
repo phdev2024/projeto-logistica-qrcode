@@ -4,6 +4,7 @@ import re
 from fpdf import FPDF
 import qrcode
 import io
+import math
 
 def carregar_produtos():
     caminho_arquivo = 'produtos.csv'
@@ -109,3 +110,46 @@ def gerar_relatorio_conferencia(pedido, lista_dados):
         pdf.cell(85, 10, desc_curta, border=1)
         pdf.cell(15, 10, "[  ]", border=1, ln=True, align='C')
     return bytes(pdf.output())
+
+
+
+def processar_pedidos_excel(df_excel, df_produtos_medidas):
+    """
+    Processa a folha de cálculo de pedidos exportada do sistema web.
+    Cruza cada SKU com o Pack_Caixa cadastrado e calcula a quantidade de etiquetas com math.ceil.
+    """
+    # 1. Garante que os nomes das colunas essenciais estão em formato texto limpo
+    df_excel.columns = [str(c).strip() for c in df_excel.columns]
+    
+    col_pedido = "numero_pedido" if "numero_pedido" in df_excel.columns else "Pedido"
+    col_sku = "SKU"
+    col_qtd = "QUANTIDADE" if "QUANTIDADE" in df_excel.columns else "Quantidade"
+    
+    # 2. Converte tipos para cruzamento seguro
+    df_excel[col_sku] = df_excel[col_sku].astype(str).str.strip()
+    df_excel[col_pedido] = df_excel[col_pedido].astype(str).str.strip()
+    df_excel[col_qtd] = pd.to_numeric(df_excel[col_qtd], errors="coerce").fillna(0).astype(int)
+
+    # 3. Prepara o catálogo de medidas
+    df_medidas = df_produtos_medidas.copy()
+    if not df_medidas.empty:
+        df_medidas["SKU"] = df_medidas["SKU"].astype(str).str.strip()
+        df_medidas["Pack_Caixa"] = pd.to_numeric(df_medidas["Pack_Caixa"], errors="coerce").fillna(1)
+        df_medidas["Pack_Caixa"] = df_medidas["Pack_Caixa"].apply(lambda x: 1 if x <= 0 else x)
+    else:
+        df_medidas = pd.DataFrame(columns=["SKU", "Pack_Caixa", "Nome"])
+
+    # 4. Faz a junção dos dados
+    df_merge = pd.merge(df_excel, df_medidas[["SKU", "Pack_Caixa", "Nome"]], on="SKU", how="left")
+    
+    # Preenche valores em falta
+    df_merge["Pack_Caixa"] = df_merge["Pack_Caixa"].fillna(1)
+    df_merge["Nome"] = df_merge["Nome"].fillna("Descrição não cadastrada")
+
+    # 5. Aplica a fórmula matemática de arredondamento para cima
+    # Quantidade de Etiquetas = teto(QUANTIDADE / Pack_Caixa)
+    df_merge["Qtd_Etiquetas"] = df_merge.apply(
+        lambda row: math.ceil(row[col_qtd] / row["Pack_Caixa"]), axis=1
+    )
+
+    return df_merge

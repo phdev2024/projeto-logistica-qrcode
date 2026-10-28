@@ -428,3 +428,30 @@ def obter_cadastro_bases():
     except Exception as e:
         print(f"⚠️ Erro ao ler aba Bases no Sheets: {e}")
         return {}
+
+def salvar_resumo_pedido(dados_pedido):
+    """
+    Grava o resumo gerencial de um pedido processado na aba 'Pedidos'.
+    Formato esperado: [Pedido, Destino, UF, Cidade, Qtd_Pecas, Total_Etiquetas, Data_Emissao, Usuario]
+    """
+    try:
+        # 1. Tenta aceder à aba 'Pedidos' ou cria-a se ainda não existir
+        try:
+            aba = conectar_google(nome_aba="Pedidos")
+        except gspread.exceptions.WorksheetNotFound:
+            planilha = gspread.authorize(...).open(NOME_PLANILHA) # Recorre à ligação padrão
+            aba = conectar_google()
+            aba = aba.spreadsheet.add_worksheet(title="Pedidos", rows="1000", cols="8")
+            aba.append_row(["Pedido", "Destino", "UF", "Cidade", "Qtd_Pecas", "Total_Etiquetas", "Data_Emissao", "Usuario"])
+
+        # Valida se a aba já tem cabeçalho
+        registos = aba.get_all_values()
+        if not registos:
+            aba.append_row(["Pedido", "Destino", "UF", "Cidade", "Qtd_Pecas", "Total_Etiquetas", "Data_Emissao", "Usuario"])
+
+        # 2. Adiciona o registo consolidado
+        aba.append_row(dados_pedido)
+        return True
+    except Exception as e:
+        print(f"⚠️ Erro ao salvar resumo do pedido no Google Sheets: {e}")
+        return False
