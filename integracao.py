@@ -2,16 +2,15 @@ import requests
 import streamlit as st
 import pandas as pd
 
-# =====================================================================
-# CONFIGURAÇÕES SEGURAS DA API (LÊ DAS SECRETS DO STREAMLIT)
-# =====================================================================
+# =========================================================================
+# CONFIGURAÇÕES SEGURAS DA API (LÊ APENAS DAS SECRETS DO STREAMLIT)
+# =========================================================================
 if "api_empresa" in st.secrets:
     URL_API = st.secrets["api_empresa"]["url"]
     TOKEN_AUTENTICACAO = st.secrets["api_empresa"]["token"]
 else:
-    # Fallback para desenvolvimento local
-    URL_API = "https://intranet.profilelog.com.br/99pedidos/api/api.php"
-    TOKEN_AUTENTICACAO = "Bearer f7d29a1b-3c5e-4a8d-9b2c-1e8f4a7b9d0e"
+    st.error("🔒 Erro de Segurança: Credenciais da API não encontradas no secrets.toml.")
+    st.stop()
 
 
 def testar_conexao_api():
