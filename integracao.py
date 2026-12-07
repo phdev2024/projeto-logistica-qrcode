@@ -34,8 +34,7 @@ def testar_conexao_api():
 
 def obter_produtos_unicos_api():
     """
-    Busca os produtos na API e remove duplicidades de SKU de forma inteligente.
-    Retorna um dicionário formato { "SKU": "Nome do Produto" }.
+    Busca os produtos na API e exibe diagnóstico detalhado em caso de falha.
     """
     headers = {
         "Authorization": TOKEN_AUTENTICACAO,
@@ -45,7 +44,10 @@ def obter_produtos_unicos_api():
     
     try:
         resposta = requests.get(URL_API, headers=headers, params=params, timeout=10)
+        
         if resposta.status_code != 200:
+            st.sidebar.warning(f"⚠️ API respondeu Status {resposta.status_code} na URL: {URL_API}")
+            st.sidebar.caption(f"Detalhe: {resposta.text[:150]}")
             return None
             
         dados_brutos = resposta.json()
@@ -62,7 +64,7 @@ def obter_produtos_unicos_api():
         return produtos_filtrados
         
     except Exception as e:
-        print(f"Erro ao buscar e filtrar produtos da API: {e}")
+        st.sidebar.error(f"⚠️ Falha técnica na conexão: {e}")
         return None
 
 def obter_estoque_completo_api(database=None):
