@@ -9,6 +9,7 @@ import time
 import volumetria
 import estilos
 import math
+import eventos
 
 # 1. INICIALIZAÇÃO DO BANCO E DO ESTADO
 database.criar_tabelas()
@@ -63,7 +64,8 @@ opcoes_menu = [
     "🏷️ Emissão de Etiquetas",
     "🚚 Módulo de Expedição",
     "📋 Histórico & Relatórios",
-    "📊 Volumetria & Paletes"
+    "📊 Volumetria & Paletes",
+    "🎪 Eventos & MKT"
 ]
 
 if st.session_state.usuario_logado == ADMIN_USER:
@@ -397,3 +399,6 @@ elif aba == "👥 Gestão de Usuários":
 
 elif aba == "📊 Volumetria & Paletes":
     volumetria.renderizar_tela_volumetria(database, integracao)
+
+elif aba == "🎪 Eventos & MKT":
+    eventos.renderizar_tela_eventos()
