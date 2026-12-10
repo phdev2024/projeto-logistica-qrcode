@@ -54,6 +54,14 @@ def conectar_google(nome_aba="etiquetas"):
                 nova_aba = planilha.add_worksheet(title="Pedidos", rows="1000", cols="8")
                 nova_aba.append_row(["Pedido", "Destino", "UF", "Cidade", "Qtd_Pecas", "Total_Etiquetas", "Data_Emissao", "Usuario"])
                 return nova_aba
+            elif nome_aba == "Etiquetas_CCM":
+                nova_aba = planilha.add_worksheet(title="Etiquetas_CCM", rows="1000", cols="12")
+                nova_aba.append_row([
+                    "Data_Emissao", "Cliente", "NF", "Codigo", "Tipo_Descricao",
+                    "Descricao", "Tipo_Unidade", "Total_Unidades", "Tipo_Quantidade",
+                    "Qtd_Padrao", "Grupos_JSON", "Formato_Usuario"
+                ])
+                return nova_aba
             raise
             
     # Se não houver nenhum dos dois, dispara um erro
@@ -81,11 +89,30 @@ def conectar_sqlite():
         )
     """)
     
-    # NOVA TABELA: Tabela local de produtos para guardar a sincronização da API
+    # Tabela local de produtos para guardar a sincronização da API
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS produtos_api (
             sku TEXT PRIMARY KEY,
             nome TEXT NOT NULL
+        )
+    """)
+
+    # Tabela local de contingência para etiquetas CCM
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS etiquetas_ccm (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            data_emissao TEXT,
+            cliente TEXT,
+            nf TEXT,
+            codigo TEXT,
+            tipo_descricao TEXT,
+            descricao TEXT,
+            tipo_unidade TEXT,
+            total_unidades INTEGER,
+            tipo_quantidade TEXT,
+            qtd_padrao INTEGER,
+            grupos_json TEXT,
+            formato_usuario TEXT
         )
     """)
     
@@ -102,11 +129,9 @@ def criar_tabelas():
     Valida a conexão com o Google e garante que a tabela SQLite esteja pronta.
     """
     try:
-        # Se conseguir conectar ao Google, ótimo
         conectar_google()
         print("✅ Conectado com sucesso ao Google Sheets oficial!")
     except Exception as e:
-        # Se der erro (ex: falta de internet ou bloqueio de rede), prepara o SQLite
         print(f"⚠️ Conexão com Google Sheets falhou ({e}). Inicializando banco SQLite de testes local.")
         conectar_sqlite().close()
 
@@ -116,23 +141,18 @@ def salvar_lote_etiquetas(lista_de_linhas):
     Recebe uma lista de linhas (listas) e insere todas de uma vez.
     """
     try:
-        # Tenta salvar na nuvem
         sheet = conectar_google()
         sheet.append_rows(lista_de_linhas)
         return True
     except Exception as e:
-        # Se a internet/Google falhar, usamos o plano B: SQLite
         print(f"⚠️ Falha de rede ao salvar lote ({e}). Salvando dados no banco de testes local...")
         try:
             conn = conectar_sqlite()
             cursor = conn.cursor()
-            
-            # Mapeia as linhas e faz o insert em massa no banco local
             cursor.executemany("""
                 INSERT OR REPLACE INTO etiquetas (qrcode, sku, pedido, data_criacao, status, user_criacao, user_expedicao)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
             """, lista_de_linhas)
-            
             conn.commit()
             conn.close()
             return True
@@ -149,11 +169,9 @@ def salvar_etiqueta(qrcode, sku, pedido, usuario):
     linha = [qrcode, sku, pedido, data_criacao, "Pendente", usuario, ""]
     
     try:
-        # Tenta no Google
         sheet = conectar_google()
         sheet.append_row(linha)
     except Exception as e:
-        # Fallback para o SQLite
         print(f"⚠️ Salvando etiqueta única localmente devido a: {e}")
         conn = conectar_sqlite()
         cursor = conn.cursor()
@@ -171,12 +189,10 @@ def buscar_ultimo_num(prefixo):
     """
     dados = []
     try:
-        # Tenta puxar do Google Sheets
         sheet = conectar_google()
         dados_sheets = sheet.get_all_records()
         dados = dados_sheets
     except Exception as e:
-        # Se der erro, busca do SQLite local
         print(f"⚠️ Buscando último número do banco SQLite devido a: {e}")
         conn = conectar_sqlite()
         cursor = conn.cursor()
@@ -203,7 +219,6 @@ def atualizar_status_expedicao(qrcode, usuario):
     Muda o status do QR code lido para 'Expedido' e insere o usuário que bipou.
     """
     try:
-        # Tenta no Google Sheets
         sheet = conectar_google()
         celula = sheet.find(qrcode)
         if celula:
@@ -212,7 +227,6 @@ def atualizar_status_expedicao(qrcode, usuario):
             return f"✅ Item {qrcode} expedido por {usuario}! (Salvo na Planilha Oficial)"
         return "❌ Erro: Código não encontrado na planilha oficial."
     except Exception as e:
-        # Se der erro de rede, atualiza no SQLite local
         print(f"⚠️ Modificando status no SQLite devido a erro de conexão: {e}")
         conn = conectar_sqlite()
         cursor = conn.cursor()
@@ -286,7 +300,6 @@ def salvar_produtos_sincronizados(produtos_dict):
         aba = conectar_google(nome_aba="Produtos")
         dados_brutos = aba.get_all_values()
         
-        # Cria DataFrame dos novos produtos da API
         df_novos = pd.DataFrame([
             {"SKU": str(k).strip(), "Nome": str(v).strip()} 
             for k, v in produtos_dict.items()
@@ -297,22 +310,17 @@ def salvar_produtos_sincronizados(produtos_dict):
             linhas = dados_brutos[1:]
             df_existente = pd.DataFrame(linhas, columns=cabecalho)
             
-            # Limpa SKU
             df_existente["SKU"] = df_existente["SKU"].astype(str).str.strip()
             
-            # Garante colunas de medidas
             for col in ["Comp_m", "Larg_m", "Alt_m", "Pack_Caixa"]:
                 if col not in df_existente.columns:
                     df_existente[col] = ""
 
-            # Isola as medidas existentes para o merge seguro
             colunas_medidas = ["SKU", "Comp_m", "Larg_m", "Alt_m", "Pack_Caixa"]
             df_apenas_medidas = df_existente[[c for c in colunas_medidas if c in df_existente.columns]]
 
-            # Faz o merge mantendo os nomes atualizados da API e as medidas intactas
             df_final = pd.merge(df_novos, df_apenas_medidas, on="SKU", how="left")
             
-            # Preserva produtos manuais que não vieram na API
             skus_na_api = set(df_novos["SKU"])
             df_nao_api = df_existente[~df_existente["SKU"].isin(skus_na_api)]
             if not df_nao_api.empty:
@@ -324,7 +332,6 @@ def salvar_produtos_sincronizados(produtos_dict):
 
         df_final = df_final.fillna("")
 
-        # Grava de volta mantendo a formatação
         lista_para_gravar = [df_final.columns.values.tolist()] + df_final.values.tolist()
         aba.clear()
         aba.update("A1", lista_para_gravar)
@@ -335,6 +342,7 @@ def salvar_produtos_sincronizados(produtos_dict):
         print(f"⚠️ Erro ao sincronizar produtos: {e}")
         return False
 
+
 @st.cache_data(ttl=600)
 def obter_lista_produtos():
     """
@@ -342,12 +350,10 @@ def obter_lista_produtos():
     Retorna um dicionário { SKU: Nome } para abastecer o dropdown do app.py.
     """
     try:
-        # Tenta puxar do Google Sheets
         aba = conectar_google(nome_aba="Produtos")
         dados = aba.get_all_values()
         
         produtos = {}
-        # Ignora a primeira linha (cabeçalho)
         for linha in dados[1:]:
             if len(linha) >= 2:
                 sku, nome = linha[0].strip(), linha[1].strip()
@@ -356,7 +362,6 @@ def obter_lista_produtos():
         return produtos
         
     except Exception as e:
-        # Se falhar, busca do SQLite local
         print(f"⚠️ Lendo produtos do banco SQLite local devido a: {e}")
         produtos = {}
         try:
@@ -369,6 +374,7 @@ def obter_lista_produtos():
         except Exception as err:
             print(f"Erro ao ler tabela produtos_api local: {err}")
         return produtos
+
 
 def obter_lista_produtos_com_medidas():
     """
@@ -387,12 +393,10 @@ def obter_lista_produtos_com_medidas():
         
         df = pd.DataFrame(linhas, columns=cabecalho)
         
-        # Garante que todas as colunas existam
         for col in colunas_padrao:
             if col not in df.columns:
                 df[col] = "0.0"
 
-        # Converte vírgula brasileira para ponto flutuante com precisão
         for col_num in ['Comp_m', 'Larg_m', 'Alt_m', 'Pack_Caixa']:
             df[col_num] = (
                 df[col_num]
@@ -409,20 +413,19 @@ def obter_lista_produtos_com_medidas():
         print(f"⚠️ Erro ao obter medidas: {e}")
         return pd.DataFrame(columns=colunas_padrao)
 
+
 def obter_cadastro_bases():
     """
     Lê a aba 'Bases' na planilha oficial do Google Sheets.
     Retorna um dicionário formato { "1": "Matriz - Jandira", "2": "Filial - SP" }.
     """
     try:
-        # Tenta conectar explicitamente na aba 'Bases'
         aba = conectar_google(nome_aba="Bases")
         dados = aba.get_all_values()
         
         bases = {}
-        # Se a aba tiver linhas (pelo menos o cabeçalho e 1 dado)
         if len(dados) > 1:
-            for linha in dados[1:]: # Pula a linha 0 (cabeçalho)
+            for linha in dados[1:]:
                 if len(linha) >= 2:
                     id_b = str(linha[0]).strip()
                     nome_b = str(linha[1]).strip()
@@ -433,6 +436,7 @@ def obter_cadastro_bases():
         print(f"⚠️ Erro ao ler aba Bases no Sheets: {e}")
         return {}
 
+
 def salvar_resumo_pedido(dados_pedido):
     """
     Grava o resumo gerencial de um pedido processado na aba 'Pedidos'.
@@ -442,14 +446,85 @@ def salvar_resumo_pedido(dados_pedido):
         aba = conectar_google(nome_aba="Pedidos")
         registros = aba.get_all_values()
         
-        # Se a aba estiver totalmente sem linhas, adiciona o cabeçalho primeiro
         if not registros:
             aba.append_row(["Pedido", "Destino", "UF", "Cidade", "Qtd_Pecas", "Total_Etiquetas", "Data_Emissao", "Usuario"])
             
-        # Adiciona a linha do pedido
         aba.append_row(dados_pedido)
         print(f"✅ Resumo do pedido {dados_pedido[0]} salvo com sucesso na aba Pedidos!")
         return True
     except Exception as e:
         print(f"⚠️ Erro ao salvar resumo do pedido no Google Sheets: {e}")
         return False
+
+
+# =====================================================================
+# 5. FUNÇÕES PARA HISTÓRICO E REIMPRESSÃO (CCM E OUTROS CLIENTES)
+# =====================================================================
+
+def salvar_lote_ccm(dados_linha):
+    """
+    Grava 1 linha de resumo do lote emitido na aba 'Etiquetas_CCM' (Google Sheets ou SQLite).
+    """
+    try:
+        aba = conectar_google(nome_aba="Etiquetas_CCM")
+        registros = aba.get_all_values()
+        if not registros:
+            aba.append_row([
+                "Data_Emissao", "Cliente", "NF", "Codigo", "Tipo_Descricao",
+                "Descricao", "Tipo_Unidade", "Total_Unidades", "Tipo_Quantidade",
+                "Qtd_Padrao", "Grupos_JSON", "Formato_Usuario"
+            ])
+        aba.append_row(dados_linha)
+        return True
+    except Exception as e:
+        print(f"⚠️ Salvando lote CCM no SQLite local devido a: {e}")
+        try:
+            conn = conectar_sqlite()
+            cursor = conn.cursor()
+            cursor.execute("""
+                INSERT INTO etiquetas_ccm (
+                    data_emissao, cliente, nf, codigo, tipo_descricao,
+                    descricao, tipo_unidade, total_unidades, tipo_quantidade,
+                    qtd_padrao, grupos_json, formato_usuario
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, dados_linha)
+            conn.commit()
+            conn.close()
+            return True
+        except Exception as err:
+            print(f"Erro crítico ao salvar lote CCM no SQLite: {err}")
+            return False
+
+
+def listar_lotes_ccm():
+    """
+    Retorna o histórico de emissões CCM para consulta e reimpressão.
+    """
+    colunas = [
+        "Data_Emissao", "Cliente", "NF", "Codigo", "Tipo_Descricao",
+        "Descricao", "Tipo_Unidade", "Total_Unidades", "Tipo_Quantidade",
+        "Qtd_Padrao", "Grupos_JSON", "Formato_Usuario"
+    ]
+    try:
+        aba = conectar_google(nome_aba="Etiquetas_CCM")
+        dados = aba.get_all_values()
+        if len(dados) <= 1:
+            return pd.DataFrame(columns=colunas)
+        return pd.DataFrame(dados[1:], columns=colunas)
+    except Exception as e:
+        print(f"⚠️ Lendo histórico CCM do SQLite local devido a: {e}")
+        try:
+            conn = conectar_sqlite()
+            df = pd.read_sql_query("""
+                SELECT data_emissao AS Data_Emissao, cliente AS Cliente, nf AS NF,
+                       codigo AS Codigo, tipo_descricao AS Tipo_Descricao,
+                       descricao AS Descricao, tipo_unidade AS Tipo_Unidade,
+                       total_unidades AS Total_Unidades, tipo_quantidade AS Tipo_Quantidade,
+                       qtd_padrao AS Qtd_Padrao, grupos_json AS Grupos_JSON,
+                       formato_usuario AS Formato_Usuario
+                FROM etiquetas_ccm ORDER BY id DESC
+            """, conn)
+            conn.close()
+            return df
+        except Exception:
+            return pd.DataFrame(columns=colunas)

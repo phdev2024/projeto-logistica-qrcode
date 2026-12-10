@@ -328,7 +328,7 @@ elif aba == "🚚 Módulo de Expedição":
         st.info(res)
 
 elif aba == "🖨️ CCM e Outros Clientes":
-    ccm_etiquetas.renderizar_tela_ccm()
+    ccm_etiquetas.renderizar_tela_ccm(database, st.session_state.get("usuario_logado", "Operador"))
 
 elif aba == "📋 Histórico & Relatórios":
     st.subheader("📋 Histórico & Relatórios")
