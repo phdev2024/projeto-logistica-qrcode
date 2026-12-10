@@ -57,11 +57,11 @@ def renderizar_tela_eventos():
             .str.decode("utf-8")
         )
         
-        filtro_categoria = texto_estab.str.contains("evento|mkt|estoque movel|PDA", regex=True, na=False)
+        filtro_categoria = texto_estab.str.contains("evento|mkt|estoque movel|pda", regex=True, na=False)
         df_eventos = df_validos[filtro_categoria].copy()
 
         if df_eventos.empty:
-            st.warning("Nenhum pedido contendo 'Evento', 'MKT' ou 'Estoque Móvel' foi encontrado nesta planilha.")
+            st.warning("Nenhum pedido contendo 'Evento', 'MKT' ou 'Estoque Móvel' ou 'PDA' foi encontrado nesta planilha.")
             return
 
         # 6. Ordem: Criar o seletor de Data Específica com as datas reais encontradas
