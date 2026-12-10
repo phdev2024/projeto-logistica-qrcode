@@ -1,16 +1,16 @@
-# Ambiente Virtual (Pastas de ferramentas)
+# Ambientes virtuais e cache do Python
 venv/
 .venv/
-env/
-
-# Banco de Dados Local (Para não sobrescrever o da empresa)
-logistica.db
-banco_teste.db
-
-# Arquivos temporários do Python
 __pycache__/
-*.pyc
-credenciais.json
+*.py[cod]
 
-# Configurações locais do Streamlit (Segurança)
+# Credenciais e Segredos (CRÍTICO)
 .streamlit/secrets.toml
+credenciais.json
+*.env
+
+# Bancos de teste e arquivos temporários locais
+*.db
+*.sqlite
+*.sqlite3
+*.pdf

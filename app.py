@@ -10,6 +10,7 @@ import volumetria
 import estilos
 import math
 import eventos
+import ccm_etiquetas
 
 # 1. INICIALIZAÇÃO DO BANCO E DO ESTADO
 database.criar_tabelas()
@@ -62,6 +63,7 @@ ADMIN_USER = "Paulo"
 
 opcoes_menu = [
     "🏷️ Emissão de Etiquetas",
+    "🖨️ CCM e Outros Clientes",
     "🚚 Módulo de Expedição",
     "📋 Histórico & Relatórios",
     "📊 Volumetria & Paletes",
@@ -326,6 +328,9 @@ elif aba == "🚚 Módulo de Expedição":
 
 elif aba == "📋 Histórico & Relatórios":
     st.subheader("📋 Histórico & Relatórios")
+
+elif aba == "🖨️ CCM e Outros Clientes":
+    ccm_etiquetas.renderizar_tela_ccm()
     
     try:
         produtos_cadastrados = database.obter_lista_produtos()
@@ -392,7 +397,8 @@ elif aba == "👥 Gestão de Usuários":
     
     usuarios_credenciais = {
         "Paulo": "log123", "admin": "admin", "Flavia": "logflavia", 
-        "Ray": "logray", "Vinicius": "logvinicius"
+        "Ray": "logray", "Vinicius": "logvinicius",
+        "Marcia": "logmarcia"
     }
     df_usuarios = pd.DataFrame(list(usuarios_credenciais.items()), columns=["Usuário", "Senha"])
     st.table(df_usuarios)
