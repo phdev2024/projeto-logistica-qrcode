@@ -17,19 +17,20 @@ def gerar_pdf_etiquetas(
     tipo_quantidade,
 ):
     """
-    Gera PDF em 10 x 5 cm (layout horizontal para Zebra ZT231) ou A4 (folha inteira),
-    em 100% preto puro para nitidez térmica.
+    Gera PDF em Retrato (em pé) tanto para Zebra 10x5 cm (5 cm largura x 10 cm altura)
+    quanto para A4, em 100% preto puro para máxima nitidez térmica.
     """
     arquivo_pdf = BytesIO()
     data_emissao = datetime.now().strftime("%d/%m/%Y %H:%M")
 
     if formato == "10 x 5 cm":
-        largura, altura = (10 * cm, 5 * cm)  # ~283.4 pt x ~141.7 pt
+        # Posição RETRATO (em pé): 5 cm de largura por 10 cm de altura
+        largura, altura = (5 * cm, 10 * cm)  # ~141.7 pt x ~283.4 pt
         pdf = canvas.Canvas(arquivo_pdf, pagesize=(largura, altura))
 
         margem = 6
-        box_w = largura - (margem * 2)
-        box_h = altura - (margem * 2)
+        box_w = largura - (margem * 2)   # ~129.7 pt
+        box_h = altura - (margem * 2)    # ~271.4 pt
 
         for unidade in dados_unidades:
             pdf.setStrokeColor(colors.black)
@@ -39,85 +40,85 @@ def gerar_pdf_etiquetas(
             pdf.setLineWidth(1.2)
             pdf.roundRect(margem, margem, box_w, box_h, radius=4, stroke=1, fill=0)
 
-            # 2. Cabeçalho fino no topo
+            # 2. Cabeçalho no topo
             y_cab = altura - margem - 11
-            pdf.setFont("Helvetica-Bold", 7.5)
-            pdf.drawString(margem + 6, y_cab, "LOGCARE LOGÍSTICA")
-            pdf.setFont("Helvetica-Bold", 6.5)
-            pdf.drawRightString(largura - margem - 6, y_cab, f"EMISSÃO: {data_emissao}")
-
-            y_linha_cab = y_cab - 4
-            pdf.setLineWidth(0.8)
-            pdf.line(margem, y_linha_cab, largura - margem, y_linha_cab)
-
-            # 3. Divisão vertical: Coluna Esquerda (Dados) | Coluna Direita (Caixas Destaque)
-            x_divisoria = margem + (box_w * 0.62)
-            pdf.line(x_divisoria, margem, x_divisoria, y_linha_cab)
-
-            # --- COLUNA ESQUERDA (Cliente, NF, Código, Tamanho) ---
-            x_esq = margem + 6
-            y_atual = y_linha_cab - 11
-
-            # Cliente
-            pdf.setFont("Helvetica-Bold", 6.5)
-            pdf.drawString(x_esq, y_atual, "CLIENTE:")
-            pdf.setFont("Helvetica-Bold", 13)
-            pdf.drawString(x_esq + 34, y_atual - 1, cliente.strip().upper()[:16])
-
-            # Nota Fiscal
-            y_atual -= 22
             pdf.setFont("Helvetica-Bold", 7)
-            pdf.drawString(x_esq, y_atual, "NF:")
-            pdf.setFont("Helvetica-Bold", 17)
-            pdf.drawString(x_esq + 16, y_atual - 2, nf.strip())
+            pdf.drawString(margem + 5, y_cab, "LOGCARE")
+            pdf.setFont("Helvetica-Bold", 6)
+            pdf.drawRightString(largura - margem - 5, y_cab, data_emissao)
 
-            # Código / SKU
-            y_atual -= 22
+            y_l1 = y_cab - 4
+            pdf.setLineWidth(0.8)
+            pdf.line(margem, y_l1, largura - margem, y_l1)
+
+            # 3. Bloco CLIENTE
+            y_cli = y_l1 - 10
             pdf.setFont("Helvetica-Bold", 6.5)
-            pdf.drawString(x_esq, y_atual, "CÓD:")
+            pdf.drawString(margem + 5, y_cli, "CLIENTE:")
+            pdf.setFont("Helvetica-Bold", 14)
+            pdf.drawString(margem + 5, y_cli - 15, cliente.strip().upper()[:14])
+
+            y_l2 = y_cli - 21
+            pdf.line(margem, y_l2, largura - margem, y_l2)
+
+            # 4. Bloco NOTA FISCAL
+            y_nf = y_l2 - 10
+            pdf.setFont("Helvetica-Bold", 6.5)
+            pdf.drawString(margem + 5, y_nf, "NOTA FISCAL:")
+            pdf.setFont("Helvetica-Bold", 17)
+            pdf.drawString(margem + 5, y_nf - 18, f"NF: {nf.strip()}")
+
+            y_l3 = y_nf - 24
+            pdf.line(margem, y_l3, largura - margem, y_l3)
+
+            # 5. Bloco CÓDIGO / SKU
+            y_cod = y_l3 - 10
+            pdf.setFont("Helvetica-Bold", 6.5)
+            pdf.drawString(margem + 5, y_cod, "CÓDIGO / SKU:")
             pdf.setFont("Helvetica-Bold", 12)
-            pdf.drawString(x_esq + 20, y_atual - 1, unidade["codigo"].strip().upper()[:18])
+            pdf.drawString(margem + 5, y_cod - 14, unidade["codigo"].strip().upper()[:16])
 
-            # Descrição / Tamanho (se houver)
+            # 6. Bloco DESCRIÇÃO / TAMANHO (se preenchido)
             if unidade["descricao"].strip():
-                y_atual -= 19
+                y_l4 = y_cod - 20
+                pdf.line(margem, y_l4, largura - margem, y_l4)
+
+                y_desc = y_l4 - 10
                 pdf.setFont("Helvetica-Bold", 6.5)
-                pdf.drawString(x_esq, y_atual, f"{tipo_descricao.upper()[:4]}:")
-                pdf.setFont("Helvetica-Bold", 11)
-                pdf.drawString(x_esq + 22, y_atual - 1, unidade["descricao"].strip().upper()[:18])
+                pdf.drawString(margem + 5, y_desc, f"{tipo_descricao.upper()}:")
+                pdf.setFont("Helvetica-Bold", 12)
+                pdf.drawString(margem + 5, y_desc - 14, unidade["descricao"].strip().upper()[:16])
 
-            # --- COLUNA DIREITA (2 Quadros Empilhados: PALETE e VOLUMES) ---
-            largura_dir = (largura - margem) - x_divisoria
-            centro_dir = x_divisoria + (largura_dir / 2)
-            y_meio_dir = margem + ((y_linha_cab - margem) / 2)
+            # 7. Rodapé com 2 Caixas Lado a Lado (PALETE e VOLUMES)
+            altura_rodape = 58
+            y_rodape = margem + 5
+            gap = 4
+            largura_col = (box_w - 10 - gap) / 2
 
-            # Linha horizontal dividindo os dois quadros da direita
-            pdf.line(x_divisoria, y_meio_dir, largura - margem, y_meio_dir)
+            x_esq = margem + 5
+            x_dir = x_esq + largura_col + gap
 
-            # Quadro Superior Direito: PALETE / GAIOLA
-            pdf.setFont("Helvetica-Bold", 7.5)
-            pdf.drawCentredString(centro_dir, y_linha_cab - 12, tipo_unidade.upper())
-            pdf.setFont("Helvetica-Bold", 20)
-            pdf.drawCentredString(
-                centro_dir,
-                y_meio_dir + 10,
-                f"{unidade['numero']:02d}/{total_unidades:02d}"
-            )
+            # Caixa Esquerda: PALETE / GAIOLA
+            pdf.setLineWidth(1.0)
+            pdf.roundRect(x_esq, y_rodape, largura_col, altura_rodape, radius=3, stroke=1, fill=0)
+            centro_esq = x_esq + (largura_col / 2)
+            pdf.setFont("Helvetica-Bold", 7)
+            pdf.drawCentredString(centro_esq, y_rodape + altura_rodape - 12, tipo_unidade.upper())
+            pdf.setFont("Helvetica-Bold", 16)
+            pdf.drawCentredString(centro_esq, y_rodape + 16, f"{unidade['numero']:02d}/{total_unidades:02d}")
 
-            # Quadro Inferior Direito: VOLUMES / FARDOS
-            pdf.setFont("Helvetica-Bold", 7.5)
-            pdf.drawCentredString(centro_dir, y_meio_dir - 12, tipo_quantidade.upper())
-            pdf.setFont("Helvetica-Bold", 20)
-            pdf.drawCentredString(
-                centro_dir,
-                margem + 10,
-                str(unidade["volumes"])
-            )
+            # Caixa Direita: VOLUMES / FARDOS
+            pdf.roundRect(x_dir, y_rodape, largura_col, altura_rodape, radius=3, stroke=1, fill=0)
+            centro_dir = x_dir + (largura_col / 2)
+            pdf.setFont("Helvetica-Bold", 7)
+            pdf.drawCentredString(centro_dir, y_rodape + altura_rodape - 12, tipo_quantidade.upper())
+            pdf.setFont("Helvetica-Bold", 16)
+            pdf.drawCentredString(centro_dir, y_rodape + 16, str(unidade["volumes"]))
 
             pdf.showPage()
 
     else:
-        # Formato A4 completo (para impressão em folha sulfite na Pantum)
+        # Formato A4 completo (Retrato)
         largura, altura = A4
         pdf = canvas.Canvas(arquivo_pdf, pagesize=A4)
         margem_x, margem_y = 34, 42
