@@ -57,7 +57,7 @@ def renderizar_tela_eventos():
             .str.decode("utf-8")
         )
         
-        filtro_categoria = texto_estab.str.contains("evento|mkt|estoque movel", regex=True, na=False)
+        filtro_categoria = texto_estab.str.contains("evento|mkt|estoque movel|PDA", regex=True, na=False)
         df_eventos = df_validos[filtro_categoria].copy()
 
         if df_eventos.empty:
