@@ -44,7 +44,8 @@ if not st.session_state.autenticado:
                     "admin": "admin",
                     "Flavia": "logflavia",
                     "Ray": "logray",
-                    "Vinicius": "logvinicius"
+                    "Vinicius": "logvinicius",
+                    "Marcia": "logmarcia"
                 }
                 
                 if user_in in usuarios_permitidos and usuarios_permitidos[user_in] == pass_in:
