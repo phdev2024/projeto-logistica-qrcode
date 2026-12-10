@@ -327,11 +327,11 @@ elif aba == "🚚 Módulo de Expedição":
         res = database.atualizar_status_expedicao(cod_lido, st.session_state.usuario_logado)
         st.info(res)
 
-elif aba == "📋 Histórico & Relatórios":
-    st.subheader("📋 Histórico & Relatórios")
-
 elif aba == "🖨️ CCM e Outros Clientes":
     ccm_etiquetas.renderizar_tela_ccm()
+
+elif aba == "📋 Histórico & Relatórios":
+    st.subheader("📋 Histórico & Relatórios")
     
     try:
         produtos_cadastrados = database.obter_lista_produtos()
